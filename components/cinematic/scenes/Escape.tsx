@@ -1,11 +1,13 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import SplitText from '../SplitText';
 import { useGsapScope } from '../CinematicProvider';
+import { createIceField, type IceCamera, type IcePointer } from '../iceField';
 import { normalizeAchievements, type CinematicData } from '../types';
-import '@/styles/escape-carousel.css';
+import '@/styles/escape-ice.css';
 
 interface Panel {
   kind: 'Experience' | 'Achievement';
@@ -15,288 +17,325 @@ interface Panel {
   body?: string;
 }
 
-interface CarouselApi {
-  go: (i: number) => void;
-}
-
 const pad = (n: number) => String(n).padStart(2, '0');
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const smooth = (a: number, b: number, v: number) => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** distance between two cards along the flight path (world units, same scale as iceField) */
+const SP = 700;
 
 /**
  * SCENE 05 — EXPERIENCE & ACHIEVEMENTS (key "escape").
- * Cards sit side by side in a swipeable carousel (2 per view on desktop, 1 on mobile).
- * Swiping / dragging / arrows / arrow keys / horizontal trackpad scroll all slide the track
- * right → left. Works on every device tier (no pinning), and degrades to instant moves
- * with prefers-reduced-motion.
+ * An ice-world fly-through: the section is a tall scroll runway with a sticky stage. Scrolling moves a camera
+ * forward through a frozen tunnel (snow, crystal shards, fog, glowing portal — see iceField.ts) and each
+ * experience / achievement is a frosted-glass card that approaches out of the haze, reaches focus with a glowing
+ * particle burst, then passes through the camera. The cursor bends the camera, pushes the snow and tilts the card.
+ * Pinning is pure CSS (position: sticky) so scroll never gets blocked. prefers-reduced-motion gets a static ice
+ * backdrop with the cards stacked in a grid (see styles/escape-ice.css).
  */
 export default function Escape({ data }: { data: CinematicData }) {
   const root = useRef<HTMLElement>(null);
-  const api = useRef<CarouselApi | null>(null);
 
   const panels: Panel[] = [
     ...(data.experience ?? []).map((e) => ({ kind: 'Experience' as const, title: e.title, org: e.org, period: e.period, body: e.description })),
     ...normalizeAchievements(data.achievements).map((a) => ({ kind: 'Achievement' as const, title: a.title, period: a.date, body: a.description })),
   ];
-
-  const [index, setIndex] = useState(0);
-  const [count, setCount] = useState(Math.max(1, panels.length));
+  const N = panels.length;
+  const [active, setActive] = useState(0);
 
   useGsapScope(
     root,
-    ({ reduced }) => {
+    ({ tier, reduced }) => {
       const el = root.current;
       if (!el) return;
+      const runway = el.querySelector<HTMLElement>('.cin-ice-runway');
+      const stage = el.querySelector<HTMLElement>('.cin-ice-stage');
+      const canvas = el.querySelector<HTMLCanvasElement>('.cin-ice-canvas');
+      const head = el.querySelector<HTMLElement>('.cin-ice-head');
+      const bar = el.querySelector<HTMLElement>('.cin-ice-bar i');
+      const hint = el.querySelector<HTMLElement>('.cin-ice-hint');
+      const flare = el.querySelector<HTMLElement>('.cin-ice-flare');
+      const cards = gsap.utils.toArray<HTMLElement>('.cin-ice-card', el);
+      const inners = cards.map((c) => c.querySelector<HTMLElement>('.cin-ice-card-in'));
+      if (!runway || !stage || !canvas) return;
 
-      // ---- heading (same behaviour as before) ----
-      if (!reduced) {
-        gsap.fromTo(
-          '.cin-escape-head',
-          { yPercent: 12 },
-          { yPercent: -12, ease: 'none', scrollTrigger: { trigger: '.cin-escape-head', start: 'top bottom', end: 'bottom top', scrub: true } },
-        );
-        gsap.fromTo(
-          '.cin-escape-quote',
-          { clipPath: 'inset(0% 100% 0% 0%)' },
-          { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.6, ease: 'power4.inOut', scrollTrigger: { trigger: '.cin-escape-quote', start: 'top 88%', toggleActions: 'play none none reverse' } },
-        );
+      const field = createIceField(canvas, {
+        flakes: tier === 'desktop' ? 720 : tier === 'tablet' ? 420 : 240,
+        shards: tier === 'desktop' ? 16 : tier === 'tablet' ? 10 : 6,
+        dprCap: tier === 'desktop' ? 1.75 : 1.25,
+        bursts: tier === 'mobile' ? 26 : 56,
+      });
+      const pointer: IcePointer = { x: 0, y: 0, nx: 0, ny: 0, vx: 0, vy: 0, active: false };
+      const cam: IceCamera = { z: 0, speed: 0, progress: 0 };
+
+      // ---------- reduced motion: one still frame, no scroll flight ----------
+      if (reduced) {
+        const still = () => {
+          field.resize();
+          field.frame(0, { z: 900, speed: 0, progress: 0.25 }, pointer);
+        };
+        still();
+        const ro = new ResizeObserver(still);
+        ro.observe(stage);
+        return () => {
+          ro.disconnect();
+          field.destroy();
+        };
       }
 
-      // ---- carousel ----
-      const viewport = el.querySelector<HTMLElement>('.cin-xc-viewport');
-      const track = el.querySelector<HTMLElement>('.cin-xc-track');
-      const cards = gsap.utils.toArray<HTMLElement>('.cin-xc-card', el);
-      if (!viewport || !track || !cards.length) return;
+      // ---------- flight ----------
+      const Zt = (N + 0.95) * SP; // total camera travel
+      const zc = panels.map((_, i) => (i + 1.25) * SP); // card positions along the path
+      const side = panels.map((_, i) => (i % 2 === 0 ? -1 : 1));
+      const fired = panels.map(() => false);
+      const focused = panels.map(() => false);
 
-      let snaps: number[] = [0];
-      let cur = 0;
-      let nudge: gsap.core.Timeline | null = null;
-      const slide = reduced ? 0 : 0.9;
+      let W = stage.clientWidth;
+      let H = stage.clientHeight;
+      let target = 0;
+      let sp = 0;
+      let visible = true;
+      let tnx = 0;
+      let tny = 0;
+      let lastPx = 0;
+      let lastPy = 0;
+      let shown = 0;
 
-      const updateInView = () => {
-        const left = snaps[cur];
-        const right = left + viewport.clientWidth;
-        cards.forEach((c) => {
-          const inView = c.offsetLeft >= left - 4 && c.offsetLeft + c.offsetWidth <= right + 4;
-          c.classList.toggle('is-in-view', inView);
-        });
-      };
+      const st = ScrollTrigger.create({
+        trigger: runway,
+        start: 'top top',
+        end: 'bottom bottom',
+        onUpdate: (self) => {
+          target = self.progress;
+        },
+      });
+      target = sp = st.progress;
 
-      const measure = () => {
-        const max = Math.max(0, track.scrollWidth - viewport.clientWidth);
-        const s: number[] = [];
-        cards.forEach((c) => {
-          const p = Math.min(c.offsetLeft, max);
-          if (!s.length || p - s[s.length - 1] > 2) s.push(p);
-        });
-        snaps = s.length ? s : [0];
-        setCount(snaps.length);
-        cur = Math.min(cur, snaps.length - 1);
-        setIndex(cur);
-      };
-
-      const go = (i: number, instant = false) => {
-        nudge?.kill();
-        nudge = null;
-        cur = gsap.utils.clamp(0, snaps.length - 1, i);
-        setIndex(cur);
-        gsap.to(track, { x: -snaps[cur], duration: instant ? 0 : slide, ease: 'power3.out', overwrite: true });
-        updateInView();
-      };
-      api.current = { go: (i) => go(i) };
-
-      measure();
-      gsap.set(track, { x: -snaps[cur] });
-      updateInView();
-
-      // ---- drag / swipe (mouse, touch, pen) ----
-      let dragging = false;
-      let moved = false;
-      let startX = 0;
-      let startPos = 0;
-      let lastX = 0;
-      let lastT = 0;
-      let vel = 0;
-
-      const onDown = (e: PointerEvent) => {
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        nudge?.kill();
-        nudge = null;
-        dragging = true;
-        moved = false;
-        startX = lastX = e.clientX;
-        lastT = performance.now();
-        vel = 0;
-        gsap.killTweensOf(track);
-        startPos = Number(gsap.getProperty(track, 'x')) || 0;
-      };
-      const onMove = (e: PointerEvent) => {
-        if (!dragging) return;
-        const dx = e.clientX - startX;
-        if (!moved) {
-          if (Math.abs(dx) < 6) return;
-          moved = true;
-          try { viewport.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-          viewport.classList.add('is-dragging');
-        }
-        const now = performance.now();
-        vel = (e.clientX - lastX) / Math.max(1, now - lastT); // px per ms
-        lastX = e.clientX;
-        lastT = now;
-        const min = -snaps[snaps.length - 1];
-        let x = startPos + dx;
-        if (x > 0) x *= 0.35; // rubber-band at the edges
-        else if (x < min) x = min + (x - min) * 0.35;
-        gsap.set(track, { x });
-      };
-      const onUp = (e: PointerEvent) => {
-        if (!dragging) return;
-        dragging = false;
-        viewport.classList.remove('is-dragging');
-        if (!moved) return;
-        try { viewport.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-        const x = Number(gsap.getProperty(track, 'x')) || 0;
-        const projected = -(x + vel * 240); // flick momentum
-        let best = 0;
-        snaps.forEach((s, i) => {
-          if (Math.abs(s - projected) < Math.abs(snaps[best] - projected)) best = i;
-        });
-        go(best);
-      };
-
-      // ---- horizontal trackpad scroll + keyboard ----
-      let wheelLock = 0;
-      const onWheel = (e: WheelEvent) => {
-        if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 12) return;
-        e.preventDefault();
-        const now = performance.now();
-        if (now < wheelLock) return;
-        wheelLock = now + 700;
-        go(cur + (e.deltaX > 0 ? 1 : -1));
-      };
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'ArrowRight') { e.preventDefault(); go(cur + 1); }
-        else if (e.key === 'ArrowLeft') { e.preventDefault(); go(cur - 1); }
-      };
-      const noDrag = (e: Event) => e.preventDefault();
-
-      viewport.addEventListener('pointerdown', onDown);
-      viewport.addEventListener('pointermove', onMove);
-      viewport.addEventListener('pointerup', onUp);
-      viewport.addEventListener('pointercancel', onUp);
-      viewport.addEventListener('wheel', onWheel, { passive: false });
-      viewport.addEventListener('keydown', onKey);
-      viewport.addEventListener('dragstart', noDrag);
+      const io = new IntersectionObserver(
+        (entries) => {
+          visible = entries.some((e) => e.isIntersecting);
+        },
+        { rootMargin: '120px' },
+      );
+      io.observe(runway);
 
       const ro = new ResizeObserver(() => {
-        measure();
-        gsap.set(track, { x: -snaps[cur] });
-        updateInView();
+        W = stage.clientWidth;
+        H = stage.clientHeight;
+        field.resize();
       });
-      ro.observe(viewport);
+      ro.observe(stage);
 
-      // ---- entrance: cards fly in from the right, staggered; then a small "swipe me" nudge ----
-      if (!reduced) {
-        const master = gsap.timeline({
-          scrollTrigger: { trigger: viewport, start: 'top 85%', toggleActions: 'play none none reverse' },
-        });
+      const onMove = (e: PointerEvent) => {
+        const r = canvas.getBoundingClientRect();
+        pointer.x = e.clientX - r.left;
+        pointer.y = e.clientY - r.top;
+        pointer.active = true;
+        tnx = clamp((pointer.x / Math.max(1, r.width) - 0.5) * 2, -1, 1);
+        tny = clamp((pointer.y / Math.max(1, r.height) - 0.5) * 2, -1, 1);
+      };
+      const onLeave = () => {
+        pointer.active = false;
+        tnx = 0;
+        tny = 0;
+      };
+      stage.addEventListener('pointermove', onMove);
+      stage.addEventListener('pointerdown', onMove);
+      stage.addEventListener('pointerleave', onLeave);
+      stage.addEventListener('pointercancel', onLeave);
+      const onUp = (e: PointerEvent) => {
+        if (e.pointerType !== 'mouse') onLeave();
+      };
+      stage.addEventListener('pointerup', onUp);
+
+      const layout = (z: number) => {
+        // chapter title: grows and dissolves as the camera flies through it
+        if (head) {
+          const hd = z / (0.85 * SP);
+          const o = clamp(1 - hd, 0, 1);
+          head.style.opacity = o.toFixed(3);
+          head.style.transform = `scale(${(1 + hd * 0.9).toFixed(3)})`;
+          head.style.filter = hd > 0.02 ? `blur(${Math.min(12, hd * 10).toFixed(1)}px)` : 'none';
+        }
+
+        const narrow = W < 800;
+        let nearest = 0;
+        let nearestD = Infinity;
+
         cards.forEach((card, i) => {
-          const $ = gsap.utils.selector(card);
-          const t = i * 0.14;
-          master
-            .from(card, { x: 220, opacity: 0, duration: 1.1, ease: 'power3.out' }, t)
-            .fromTo($('h3'), { clipPath: 'inset(0% 100% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.9, ease: 'power4.inOut' }, t + 0.35)
-            .from($('.cin-xc-kind, .cin-xc-org, .cin-xc-period, .cin-xc-body'), { y: 18, opacity: 0, duration: 0.7, stagger: 0.08, ease: 'power3.out' }, t + 0.45);
+          const d = (zc[i] - z) / SP; // >0: ahead of the camera, <0: already passed
+          let o = 0;
+          let s = 1;
+          let blur = 0;
+          let ox = 0;
+          let oy = 0;
+          const baseX = narrow ? 0 : side[i] * W * 0.17;
+
+          if (d > 1.7) {
+            o = 0;
+            s = 0.3;
+            ox = baseX * 0.35;
+          } else if (d > 0) {
+            const t = clamp(1 - d / 1.7, 0, 1);
+            const e = 1 - Math.pow(1 - t, 3);
+            s = 0.3 + 0.7 * e;
+            o = clamp((1.7 - d) / 1.15, 0, 1);
+            blur = (1 - clamp((1.5 - d) / 1.2, 0, 1)) * 14;
+            ox = baseX * (0.35 + 0.65 * e);
+            oy = (1 - e) * -H * 0.04;
+          } else {
+            const u = clamp(-d / 0.75, 0, 1);
+            s = 1 + 1.35 * u * u;
+            o = 1 - smooth(0.15, 1, u);
+            blur = u * 10;
+            ox = baseX * (1 + u * 1.8);
+            oy = u * H * 0.05;
+          }
+
+          const focus = clamp(1 - Math.abs(d) / 0.6, 0, 1);
+          const par = 14 + 16 * (1 - clamp(d, 0, 1));
+          ox += -pointer.nx * par;
+          oy += -pointer.ny * par * 0.6;
+          const ry = pointer.nx * 5 * focus;
+          const rx = -pointer.ny * 4 * focus;
+
+          card.style.transform = `translate3d(${ox.toFixed(1)}px,${oy.toFixed(1)}px,0) scale(${s.toFixed(3)}) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+          card.style.opacity = o.toFixed(3);
+          card.style.zIndex = String(Math.round(500 - d * 100));
+          const inner = inners[i];
+          if (inner) inner.style.filter = blur > 0.2 ? `blur(${blur.toFixed(1)}px)` : 'none';
+
+          const isFocus = Math.abs(d) < 0.3;
+          if (isFocus !== focused[i]) {
+            focused[i] = isFocus;
+            card.classList.toggle('is-focus', isFocus);
+          }
+
+          // glowing particle burst the first time a card reaches focus
+          if (d < 0.55 && d > -0.1 && !fired[i]) {
+            fired[i] = true;
+            const r = card.getBoundingClientRect();
+            const c = canvas.getBoundingClientRect();
+            field.burst(r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top);
+          } else if (d > 1) {
+            fired[i] = false;
+          }
+
+          if (Math.abs(d) < nearestD) {
+            nearestD = Math.abs(d);
+            nearest = i;
+          }
         });
-        let nudged = false;
-        master.eventCallback('onComplete', () => {
-          if (nudged || snaps.length < 2 || cur !== 0) return;
-          nudged = true;
-          nudge = gsap
-            .timeline({ delay: 0.4 })
-            .to(track, { x: -64, duration: 0.6, ease: 'power2.out' })
-            .to(track, { x: 0, duration: 1, ease: 'elastic.out(1, 0.55)' });
-        });
-      }
+
+        if (nearest !== shown) {
+          shown = nearest;
+          setActive(nearest);
+        }
+        if (bar) bar.style.transform = `scaleX(${sp.toFixed(4)})`;
+        if (hint) hint.style.opacity = (1 - clamp(sp / 0.05, 0, 1)).toFixed(3);
+        if (flare) flare.style.opacity = (smooth(0.9, 1, sp) * 0.35).toFixed(3);
+      };
+
+      const tick = (_time: number, deltaMs: number) => {
+        if (!visible) return;
+        const dt = Math.min(deltaMs / 1000, 0.05);
+        if (dt <= 0) return;
+
+        sp += (target - sp) * (1 - Math.exp(-dt * 4.5)); // glide: the camera eases toward the scroll position
+        const z = sp * Zt;
+        cam.speed += ((z - cam.z) / dt - cam.speed) * 0.25;
+        cam.z = z;
+        cam.progress = sp;
+
+        const k = 1 - Math.exp(-dt * 3);
+        pointer.nx += (tnx - pointer.nx) * k;
+        pointer.ny += (tny - pointer.ny) * k;
+        pointer.vx = pointer.active ? (pointer.x - lastPx) / dt : 0;
+        pointer.vy = pointer.active ? (pointer.y - lastPy) / dt : 0;
+        lastPx = pointer.x;
+        lastPy = pointer.y;
+
+        field.frame(dt, cam, pointer);
+        layout(z);
+      };
+      gsap.ticker.add(tick);
+      layout(0);
 
       return () => {
-        api.current = null;
-        nudge?.kill();
+        gsap.ticker.remove(tick);
+        st.kill();
+        io.disconnect();
         ro.disconnect();
-        gsap.killTweensOf(track);
-        viewport.removeEventListener('pointerdown', onDown);
-        viewport.removeEventListener('pointermove', onMove);
-        viewport.removeEventListener('pointerup', onUp);
-        viewport.removeEventListener('pointercancel', onUp);
-        viewport.removeEventListener('wheel', onWheel);
-        viewport.removeEventListener('keydown', onKey);
-        viewport.removeEventListener('dragstart', noDrag);
+        stage.removeEventListener('pointermove', onMove);
+        stage.removeEventListener('pointerdown', onMove);
+        stage.removeEventListener('pointerleave', onLeave);
+        stage.removeEventListener('pointercancel', onLeave);
+        stage.removeEventListener('pointerup', onUp);
+        field.destroy();
       };
     },
-    [panels.length],
+    [N],
   );
 
   return (
-    <section id="escape" data-scene="escape" ref={root} className="cin-scene cin-escape" aria-label="Experience and Achievements">
-      <div className="cin-wrap cin-escape-intro">
-        <div className="cin-escape-head">
-          <p className="cin-label">Chapter 05 · The Escape</p>
-          <SplitText as="h2" text="Experience & Achievements" className="cin-big" />
-          <p className="cin-escape-quote">The possibilities are endless.</p>
+    <section
+      id="escape"
+      data-scene="escape"
+      ref={root}
+      className="cin-scene cin-escape cin-ice"
+      aria-label="Experience and Achievements"
+    >
+      <div className="cin-ice-runway" style={{ '--ice-n': N } as CSSProperties}>
+        <div className="cin-ice-stage">
+          <canvas className="cin-ice-canvas" aria-hidden="true" />
+          <div className="cin-ice-vignette" aria-hidden="true" />
+          <div className="cin-ice-frost" aria-hidden="true" />
+
+          <div className="cin-ice-head">
+            <p className="cin-label">Chapter 05 · The Escape</p>
+            <SplitText as="h2" text="Experience & Achievements" className="cin-big" />
+            <p className="cin-escape-quote">The possibilities are endless.</p>
+          </div>
+
+          <div className="cin-ice-cards">
+            {panels.map((p, i) => (
+              <article
+                key={`${p.title}-${i}`}
+                className={`cin-ice-card ${p.kind === 'Experience' ? 'is-exp' : 'is-ach'}`}
+              >
+                <div className="cin-ice-card-in">
+                  <span className="cin-ice-num" aria-hidden="true">{pad(i + 1)}</span>
+                  <p className="cin-ice-kind">{p.kind}</p>
+                  <h3>{p.title}</h3>
+                  {p.org && <p className="cin-ice-org">{p.org}</p>}
+                  {p.period && <p className="cin-ice-period">{p.period}</p>}
+                  {p.body && <p className="cin-ice-body">{p.body}</p>}
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="cin-ice-flare" aria-hidden="true" />
+
+          {N > 0 && (
+            <div className="cin-ice-hud" aria-hidden="true">
+              <span className="cin-ice-count">
+                <b>{pad(Math.min(active, N - 1) + 1)}</b> / {pad(N)}
+              </span>
+              <span className="cin-ice-bar">
+                <i />
+              </span>
+              <span className="cin-ice-kindnow">{panels[Math.min(active, N - 1)]?.kind}</span>
+            </div>
+          )}
+          <p className="cin-ice-hint" aria-hidden="true">
+            Scroll to fly
+          </p>
         </div>
       </div>
-
-      {panels.length > 0 && (
-        <div className="cin-wrap cin-xc">
-          <div
-            className="cin-xc-viewport"
-            tabIndex={0}
-            role="region"
-            aria-roledescription="carousel"
-            aria-label="Experience and achievements — swipe or use arrow keys"
-          >
-            <div className="cin-xc-track">
-              {panels.map((p, i) => (
-                <article
-                  key={`${p.title}-${i}`}
-                  className={`cin-xc-card is-in-view ${p.kind === 'Experience' ? 'is-exp' : 'is-ach'}`}
-                  data-n={pad(i + 1)}
-                >
-                  <p className="cin-xc-kind">{p.kind}</p>
-                  <h3>{p.title}</h3>
-                  {p.org && <p className="cin-xc-org">{p.org}</p>}
-                  {p.period && <p className="cin-xc-period">{p.period}</p>}
-                  {p.body && <p className="cin-xc-body">{p.body}</p>}
-                </article>
-              ))}
-            </div>
-          </div>
-
-          <div className="cin-xc-controls">
-            <div className="cin-xc-dots" role="group" aria-label="Choose position">
-              {Array.from({ length: count }).map((_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className={i === index ? 'is-on' : ''}
-                  aria-label={`Go to position ${i + 1} of ${count}`}
-                  aria-current={i === index}
-                  onClick={() => api.current?.go(i)}
-                />
-              ))}
-            </div>
-            <span className="cin-xc-bar" aria-hidden="true">
-              <i style={{ transform: `scaleX(${(index + 1) / count})` }} />
-            </span>
-            <div className="cin-xc-arrows">
-              <button type="button" aria-label="Previous" disabled={index <= 0} onClick={() => api.current?.go(index - 1)}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
-              </button>
-              <button type="button" aria-label="Next" disabled={index >= count - 1} onClick={() => api.current?.go(index + 1)}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }
