@@ -1,0 +1,418 @@
+/* ---------------------------------------------------------
+   SCENE 04 — CREATIONS (pinned list + 3D window-card stack)
+   Replaces the old full-screen showcase look; the old .cin-project rules are no longer used.
+   --------------------------------------------------------- */
+.cin-creations.cs {
+  padding: 0;
+}
+
+.cs-pin {
+  position: relative;
+  height: 100vh;
+  height: 100svh;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: clamp(24px, 5vw, 90px);
+  align-items: center;
+  overflow: hidden;
+}
+
+/* ---------- left: heading + numbered list ---------- */
+.cs-left {
+  position: relative;
+  z-index: 3;
+  min-width: 0;
+}
+.cs-left .cin-label {
+  margin-bottom: 1rem;
+}
+.cs-heading {
+  font-size: clamp(2.4rem, 5vw, 4.6rem);
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 0 0 clamp(1.4rem, 4vh, 2.8rem);
+  filter: drop-shadow(0 4px 22px rgba(0, 0, 0, 0.35));
+}
+
+.cs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cs-item {
+  --accent: #ef6a2b;
+}
+.cs-item[data-theme='dashboard'] {
+  --accent: #34b58f;
+}
+.cs-item[data-theme='ai'] {
+  --accent: #9b8bf0;
+}
+.cs-item[data-theme='finance'] {
+  --accent: #e8b04a;
+}
+
+.cs-item-head {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: baseline;
+  gap: 1.1rem;
+  width: 100%;
+  padding: 0.5rem 0;
+  cursor: pointer;
+  color: rgba(244, 241, 234, 0.36);
+  transition: color 0.45s ease;
+}
+.cs-item-head:hover {
+  color: rgba(244, 241, 234, 0.7);
+}
+.cs-item-head:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.cs-num {
+  flex: none;
+  width: 1.2rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.45s ease;
+}
+.cs-name {
+  font-size: clamp(1.25rem, 2.1vw, 1.85rem);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  transition: font-size 0.45s ease;
+}
+.cs-item.is-active .cs-item-head {
+  color: var(--ink);
+}
+.cs-item.is-active .cs-num {
+  color: var(--accent);
+}
+
+/* expandable detail (grid-rows trick = smooth height animation without measuring) */
+.cs-detail {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s ease;
+}
+.cs-item.is-active .cs-detail {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.cs-detail-in {
+  overflow: hidden;
+  min-height: 0;
+  padding-left: calc(1.2rem + 1.1rem);
+}
+.cs-sub {
+  margin: 0.35rem 0 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.cs-blurb {
+  margin: 0.6rem 0 0;
+  max-width: 46ch;
+  font-size: 0.98rem;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.cs-detail .cin-chips {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cs-detail .cin-links {
+  margin: 1.1rem 0 0.4rem;
+}
+.cs-detail .cin-btn {
+  padding: 10px 18px;
+}
+
+/* ---------- right: the 3D stack ---------- */
+.cs-stage {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+}
+.cs-slot {
+  --accent: #ef6a2b;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(100%, 660px);
+  height: min(54vh, 470px);
+  margin: calc(min(54vh, 470px) / -2) 0 0 calc(min(100%, 660px) / -2);
+  will-change: transform, opacity;
+  transform-style: preserve-3d;
+}
+.cs-slot[data-theme='dashboard'] {
+  --accent: #34b58f;
+}
+.cs-slot[data-theme='ai'] {
+  --accent: #8b7bd8;
+}
+.cs-slot[data-theme='finance'] {
+  --accent: #d99a2b;
+}
+
+.cs-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #fbfaf7;
+  color: #15130f;
+  box-shadow:
+    0 50px 110px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+}
+
+/* window bar */
+.cs-card-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 20px 24px 14px;
+}
+.cs-card-bar i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #d9d7d1;
+}
+.cs-card-bar span {
+  margin-left: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95rem;
+  color: #6c6a63;
+}
+
+/* file-style rows */
+.cs-card-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 24px 24px;
+}
+.cs-rows {
+  flex: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.cs-rows li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  height: 46px;
+  border-radius: 12px;
+  background: #ecebe6;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+.cs-rows li svg {
+  flex: none;
+  color: #6c6a63;
+}
+.cs-rows li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-rows li em {
+  font-style: normal;
+  font-size: 0.9rem;
+  color: #7d7b73;
+  font-variant-numeric: tabular-nums;
+}
+
+/* numbered highlights panel */
+.cs-points {
+  flex: 1;
+  min-height: 0;
+  list-style: none;
+  margin: 0;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #f1f0eb;
+}
+.cs-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+.cs-points b {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, #fbfaf7);
+}
+.cs-points span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+/* image / video variant */
+.cs-card-media {
+  flex: 1;
+  min-height: 0;
+  margin: 0 16px 16px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #ecebe6;
+}
+.cs-card-media img,
+.cs-card-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cs-card-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  font-size: 6rem;
+  font-weight: 800;
+  color: #d9d7d1;
+}
+
+/* ---------- tablet / phone ---------- */
+@media (max-width: 860px) {
+  .cs-pin {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0;
+    padding-top: 12vh;
+  }
+  .cs-heading {
+    font-size: clamp(2rem, 9vw, 3rem);
+    margin-bottom: 1rem;
+  }
+  /* only the active project is shown on small screens */
+  .cs-item:not(.is-active) {
+    display: none;
+  }
+  .cs-item-head {
+    padding: 0.2rem 0;
+  }
+  .cs-blurb {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    font-size: 0.9rem;
+  }
+  .cs-detail .cin-chips {
+    display: none;
+  }
+  .cs-stage {
+    margin-top: 1rem;
+  }
+  .cs-slot {
+    width: min(100%, 520px);
+    height: min(38vh, 360px);
+    margin: calc(min(38vh, 360px) / -2) 0 0 calc(min(100%, 520px) / -2);
+  }
+  .cs-card {
+    border-radius: 22px;
+  }
+}
+@media (max-height: 720px) and (min-width: 861px) {
+  .cs-heading {
+    font-size: clamp(2rem, 4vw, 3.2rem);
+    margin-bottom: 1rem;
+  }
+  .cs-blurb {
+    font-size: 0.9rem;
+  }
+  .cs-slot {
+    height: 50vh;
+    margin-top: -25vh;
+  }
+}
+
+/* ---------- reduced motion: plain stacked cards, everything expanded ---------- */
+.cin-reduced .cs-pin {
+  height: auto;
+  min-height: 0;
+  padding-top: 14vh;
+  padding-bottom: 10vh;
+  overflow: visible;
+  align-items: start;
+}
+.cin-reduced .cs-item:not(.is-active) {
+  display: block;
+}
+.cin-reduced .cs-detail {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.cin-reduced .cs-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  height: auto;
+}
+.cin-reduced .cs-slot {
+  position: relative;
+  left: auto;
+  top: auto;
+  margin: 0;
+  width: 100%;
+  height: 440px;
+}
+@media (max-width: 860px) {
+  .cin-reduced .cs-pin {
+    grid-template-rows: auto auto;
+  }
+}
