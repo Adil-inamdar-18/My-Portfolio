@@ -132,7 +132,9 @@ export default function Creations({ data }: { data: CinematicData }) {
       // place every card on the stack for a (fractional) scroll position
       const place = (pos: number) => {
         els.forEach((el, i) => {
-          const d = i - pos; // 0 = front, >0 = waiting below, <0 = already passed above
+          let d = i - pos; // 0 = front, >0 = waiting below, <0 = already passed above
+          // loop: once a card has fully left the top, it re-joins the queue below (so card 1 follows the last card)
+          if (n >= 3 && d < -1.4) d += n;
           const ad = Math.abs(d);
           const near = clamp(-1, 1, d);
           gsap.set(el, {
@@ -145,7 +147,7 @@ export default function Creations({ data }: { data: CinematicData }) {
             pointerEvents: ad < 0.5 ? 'auto' : 'none',
           });
         });
-        const idx = clamp(0, n - 1, Math.round(pos));
+        const idx = ((Math.round(pos) % n) + n) % n; // wraps: after the last card the first one is active again
         if (idx !== shown) {
           shown = idx;
           setActive(idx);
@@ -156,12 +158,13 @@ export default function Creations({ data }: { data: CinematicData }) {
       const st = ScrollTrigger.create({
         trigger: pinEl,
         start: 'top top',
-        end: () => `+=${Math.round(window.innerHeight * STEP_VH * (n - 1 + TAIL))}`,
+        end: () => `+=${Math.round(window.innerHeight * STEP_VH * (n + TAIL))}`,
         pin: true,
         anticipatePin: 1,
         invalidateOnRefresh: true,
         onUpdate: (self) => {
-          target = Math.min(n - 1, self.progress * (n - 1 + TAIL));
+          // range runs 0 → n: position n is card 1 again (full loop)
+          target = Math.min(n, self.progress * (n + TAIL));
         },
       });
       trigger.current = st;
@@ -200,7 +203,7 @@ export default function Creations({ data }: { data: CinematicData }) {
         cards.current[i]?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
         return;
       }
-      const y = st.start + (i / (n - 1 + TAIL)) * (st.end - st.start);
+      const y = st.start + (i / (n + TAIL)) * (st.end - st.start);
       const l = lenis.current;
       if (l) l.scrollTo(y, { duration: 1.2 });
       else window.scrollTo({ top: y, behavior: 'smooth' });

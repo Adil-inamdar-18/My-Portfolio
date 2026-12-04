@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import gsap from 'gsap';
 import SplitText from '../SplitText';
 import { useCinematic, useGsapScope } from '../CinematicProvider';
 import ContactForm from '../ContactForm';
+import TechStorm from '../TechStorm';
+import { buildTechCards } from '../techCards';
 import { normalizeSkills, type CinematicData } from '../types';
 
 /** SCENE 06 — THE FINAL HORIZON: night sky, contact, movie-credit sequence built only from real data. */
@@ -19,7 +21,8 @@ export default function FinalHorizon({ data }: { data: CinematicData }) {
   const phone = data.contact?.phone;
   const socials = data.contact?.socials ?? [];
   const projects = (data.projects ?? []).map((p) => p.title);
-  const skills = normalizeSkills(data.skills).map((s) => s.name);
+  const skillList = normalizeSkills(data.skills);
+  const techCards = useMemo(() => buildTechCards(skillList), [skillList.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const roles = (data.experience ?? []).map((e) => [e.title, e.org].filter(Boolean).join(' — '));
 
   const credits: { label: string; lines: string[] }[] = [
@@ -27,7 +30,6 @@ export default function FinalHorizon({ data }: { data: CinematicData }) {
     ...(data.role ? [{ label: 'Role', lines: [data.role] }] : []),
     ...(projects.length ? [{ label: 'Featuring', lines: projects }] : []),
     ...(roles.length ? [{ label: 'Experience', lines: roles }] : []),
-    ...(skills.length ? [{ label: 'Built with', lines: skills.slice(0, 24) }] : []),
   ];
 
   const copyEmail = useCallback(async () => {
@@ -199,6 +201,12 @@ export default function FinalHorizon({ data }: { data: CinematicData }) {
             ))}
           </div>
         ))}
+        {techCards.length > 0 && (
+          <div className="cin-credit cin-credit--tech">
+            <p className="cin-credit-label">Built with</p>
+            <TechStorm items={techCards} />
+          </div>
+        )}
         <p className="cin-finale">BEYOND REALITY</p>
         <p className="cin-copy">
           {year ? `© ${year} ` : ''}
