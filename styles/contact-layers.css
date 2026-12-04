@@ -1,0 +1,388 @@
+/* ===========================================================
+   CONTACT LAYERS — three isometric cards (LinkedIn / GitHub / YouTube)
+   Scoped under .cl-*. The default (no-JS / reduced-motion) look is the OPEN stack;
+   GSAP (ContactLayers.tsx) scrubs it from closed to open while the block is pinned.
+
+   3D chain:  .cl-scene (perspective) > .cl-shift > .cl-stack (isometric tilt) > .cl-layer (translateZ) > .cl-card
+   ⚠ Do NOT add filter / backdrop-filter / overflow:hidden / opacity<1 to .cl-scene, .cl-shift, .cl-stack or .cl-layer —
+     any of them flattens the 3D stack. (Cards themselves are fine.)
+
+   Want the light look from the reference image? Change the tokens in .cl-stage below.
+   =========================================================== */
+
+.cl-section {
+  padding-top: 14vh;
+}
+
+.cl-stage {
+  /* ---- tokens ---- */
+  --cl-card-a: #151b3c;
+  --cl-card-b: #0b1027;
+  --cl-edge: rgba(255, 255, 255, 0.16);
+  --cl-line: rgba(255, 255, 255, 0.14);
+  --cl-dot: rgba(255, 255, 255, 0.32);
+  --cl-tile: rgba(255, 255, 255, 0.09);
+  --cl-accent: var(--gold, #ffd28a);
+  --cl-accent-soft: rgba(255, 210, 138, 0.22);
+  --cl-glow: rgba(255, 210, 138, 0.42);
+  --cl-ink: var(--ink, #f4f1ea);
+  --cl-ink-dim: var(--ink-dim, rgba(244, 241, 234, 0.72));
+  /* ---- geometry ---- */
+  --cw: min(500px, 42vw);
+  --gap: calc(var(--cw) * 0.42);
+  --shift: 0.8; /* how far (× gap) the open stack is pushed down so it sits centred */
+  --rx: 58deg;
+  --rz: -22deg;
+
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 80px);
+}
+
+/* ---------------- left: copy ---------------- */
+.cl-copy {
+  display: grid;
+  gap: 1.4rem;
+  align-content: center;
+  justify-items: start;
+}
+.cl-copy .cin-label {
+  margin-bottom: 0;
+}
+.cl-title {
+  font-size: clamp(1.7rem, 3.4vw, 3rem);
+  line-height: 1.08;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  max-width: 16ch;
+}
+.cl-legend {
+  list-style: none;
+  display: grid;
+  gap: 0.9rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+.cl-legend li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 0 1rem;
+  padding-left: 1rem;
+  border-left: 2px solid var(--cl-accent);
+}
+.cl-legend span {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.cl-legend em {
+  font-style: normal;
+  font-size: 0.9rem;
+  color: var(--cl-ink-dim);
+}
+.cl-hint {
+  margin-top: 0.6rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--cl-ink-dim);
+}
+
+/* ---------------- right: the 3D stack ---------------- */
+.cl-scene {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: min(80vh, 760px);
+  perspective: 1800px;
+  perspective-origin: 50% 38%;
+}
+.cl-shift {
+  position: relative;
+  width: var(--cw);
+  aspect-ratio: 1.6 / 1;
+  transform-style: preserve-3d;
+  /* open-state default; GSAP overrides with its own transform while scrubbing */
+  transform: translateY(calc(var(--gap) * var(--shift)));
+}
+.cl-stack {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx)) rotateZ(var(--rz));
+}
+.cl-layer {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: translateZ(calc(var(--n, 0) * var(--gap)));
+}
+
+/* ---------------- a card ---------------- */
+.cl-card {
+  --r: calc(var(--cw) * 0.06);
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: var(--r);
+  background: linear-gradient(160deg, var(--cl-card-a), var(--cl-card-b));
+  border: 1px solid var(--cl-edge);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 40px 80px rgba(0, 0, 0, 0.45);
+  color: var(--cl-ink);
+  text-decoration: none;
+  overflow: hidden;
+  transition:
+    transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.3s;
+}
+a.cl-card:hover,
+a.cl-card:focus-visible {
+  transform: translateZ(18px);
+  border-color: var(--cl-accent);
+  outline: none;
+}
+a.cl-card:focus-visible {
+  box-shadow: 0 0 0 3px var(--cl-accent-soft);
+}
+.cl-card.is-soon {
+  cursor: default;
+}
+
+/* `.is-open` is on by default (no JS / reduced motion = always open); GSAP removes it while the stack is closed so a collapsed pile can't be clicked by accident */
+.cl-stage:not(.is-open) .cl-card {
+  pointer-events: none;
+}
+
+/* label that lies on the card plane, like the reference */
+.cl-name {
+  position: absolute;
+  left: 6%;
+  bottom: 9%;
+  display: grid;
+  gap: 0.15em;
+  font-size: clamp(0.78rem, calc(var(--cw) * 0.034), 1.15rem);
+}
+.cl-name b {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.cl-name small {
+  font-size: 0.78em;
+  color: var(--cl-ink-dim);
+  letter-spacing: 0.04em;
+}
+.cl-go {
+  position: absolute;
+  right: 6%;
+  bottom: 9%;
+  display: grid;
+  place-items: center;
+  width: 2.1em;
+  height: 2.1em;
+  font-size: clamp(0.78rem, calc(var(--cw) * 0.034), 1.15rem);
+  border-radius: 999px;
+  border: 1px solid var(--cl-edge);
+  color: var(--cl-ink);
+  transition:
+    background 0.3s,
+    color 0.3s,
+    border-color 0.3s;
+}
+a.cl-card:hover .cl-go,
+a.cl-card:focus-visible .cl-go {
+  background: var(--cl-accent);
+  border-color: var(--cl-accent);
+  color: #1a1208;
+}
+.cl-soon {
+  position: absolute;
+  right: 6%;
+  bottom: 9%;
+  padding: 0.35em 0.9em;
+  border-radius: 999px;
+  border: 1px dashed var(--cl-edge);
+  font-size: clamp(0.62rem, calc(var(--cw) * 0.024), 0.8rem);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--cl-ink-dim);
+}
+
+/* glow behind the top layer */
+.cl-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--cw) * 0.06);
+  box-shadow:
+    0 0 calc(var(--cw) * 0.16) calc(var(--cw) * 0.01) var(--cl-glow),
+    0 0 calc(var(--cw) * 0.3) 0 rgba(255, 210, 138, 0.1);
+  pointer-events: none;
+}
+
+/* ---------------- card art ---------------- */
+.cl-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* LinkedIn: a text block with an accent heading bar */
+.cl-art--lines {
+  padding: 9% 6% 0;
+  display: grid;
+  align-content: start;
+  gap: calc(var(--cw) * 0.028);
+}
+.cl-line {
+  display: block;
+  height: calc(var(--cw) * 0.016);
+  border-radius: 999px;
+  background: var(--cl-line);
+  transform-origin: 0% 50%;
+}
+.cl-line--accent {
+  width: 34%;
+  height: calc(var(--cw) * 0.022);
+  background: var(--cl-accent);
+}
+
+/* GitHub: a dot matrix with a few glowing nodes */
+.cl-art--dots {
+  background-image: radial-gradient(circle, var(--cl-dot) 1.3px, transparent 1.7px);
+  background-size: calc(var(--cw) * 0.043) calc(var(--cw) * 0.043);
+  background-position: 50% 30%;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 86%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 86%);
+}
+.cl-dot {
+  position: absolute;
+  width: calc(var(--cw) * 0.022);
+  height: calc(var(--cw) * 0.016);
+  margin: calc(var(--cw) * -0.008) 0 0 calc(var(--cw) * -0.011);
+  border-radius: 50%;
+  background: var(--cl-accent);
+  box-shadow:
+    0 0 calc(var(--cw) * 0.03) calc(var(--cw) * 0.012) var(--cl-glow),
+    0 0 calc(var(--cw) * 0.07) calc(var(--cw) * 0.02) rgba(255, 210, 138, 0.18);
+  animation: cl-pulse 3.2s ease-in-out infinite;
+}
+.cl-dot:nth-child(2) {
+  animation-delay: -0.8s;
+}
+.cl-dot:nth-child(3) {
+  animation-delay: -1.6s;
+}
+.cl-dot:nth-child(4) {
+  animation-delay: -2.2s;
+}
+.cl-dot:nth-child(5) {
+  animation-delay: -2.8s;
+}
+@keyframes cl-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.5);
+  }
+}
+
+/* YouTube: a grid of thumbnails, one highlighted with a play mark */
+.cl-art--tiles {
+  padding: 9% 6% 24%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: calc(var(--cw) * 0.03);
+}
+.cl-tile {
+  position: relative;
+  display: block;
+  border-radius: calc(var(--cw) * 0.03);
+  background: var(--cl-tile);
+}
+.cl-tile.is-hot {
+  background: var(--cl-accent-soft);
+  box-shadow: 0 0 0 1px rgba(255, 210, 138, 0.45) inset;
+}
+.cl-tile.is-hot::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform: translate(-30%, -50%);
+  border-style: solid;
+  border-width: calc(var(--cw) * 0.022) 0 calc(var(--cw) * 0.022) calc(var(--cw) * 0.038);
+  border-color: transparent transparent transparent var(--cl-accent);
+}
+
+/* ---------------- responsive ---------------- */
+@media (max-width: 1100px) {
+  .cl-stage {
+    --cw: min(480px, 50vw);
+  }
+}
+@media (max-width: 860px) {
+  .cl-section {
+    padding-top: 10vh;
+  }
+  .cl-stage {
+    --cw: min(440px, 76vw);
+    --rx: 56deg;
+    --shift: 0.5;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: center;
+    gap: 0.5rem;
+    padding: 84px 0 24px;
+  }
+  .cl-copy {
+    gap: 0.8rem;
+  }
+  .cl-title {
+    font-size: clamp(1.45rem, 6.4vw, 2rem);
+    max-width: 20ch;
+  }
+  .cl-legend,
+  .cl-hint {
+    display: none;
+  }
+  .cl-scene {
+    height: auto;
+    min-height: 0;
+    align-self: stretch;
+  }
+}
+@media (max-height: 640px) and (min-width: 861px) {
+  .cl-stage {
+    --cw: min(400px, 38vw);
+  }
+}
+
+/* ---------------- reduced motion: static open stack, no pin, no pulse ---------------- */
+.cin-reduced .cl-stage {
+  min-height: 0;
+  padding: 6vh 0;
+}
+.cin-reduced .cl-dot {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cl-dot {
+    animation: none;
+  }
+  .cl-card {
+    transition: none;
+  }
+}

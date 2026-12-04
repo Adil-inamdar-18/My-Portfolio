@@ -5,6 +5,7 @@ import gsap from 'gsap';
 import SplitText from '../SplitText';
 import { useCinematic, useGsapScope } from '../CinematicProvider';
 import ContactForm from '../ContactForm';
+import ContactLayers from '../ContactLayers';
 import TechStorm from '../TechStorm';
 import { buildTechCards } from '../techCards';
 import { normalizeSkills, type CinematicData } from '../types';
@@ -19,7 +20,14 @@ export default function FinalHorizon({ data }: { data: CinematicData }) {
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
   const email = data.contact?.email;
   const phone = data.contact?.phone;
-  const socials = data.contact?.socials ?? [];
+  const allSocials = data.contact?.socials ?? [];
+  // LinkedIn / GitHub / YouTube are shown as the layered cards; any other link stays a chip
+  const findSocial = (...hosts: string[]) => allSocials.find((s) => hosts.some((h) => s.url.includes(h)))?.url;
+  const linkedinUrl = findSocial('linkedin.com');
+  const githubUrl = findSocial('github.com');
+  const youtubeUrl = data.contact?.youtube?.trim() || findSocial('youtube.com', 'youtu.be') || undefined;
+  const layered = [linkedinUrl, githubUrl, youtubeUrl];
+  const socials = allSocials.filter((s) => !layered.includes(s.url));
   const projects = (data.projects ?? []).map((p) => p.title);
   const skillList = normalizeSkills(data.skills);
   const techCards = useMemo(() => buildTechCards(skillList), [skillList.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -144,6 +152,8 @@ export default function FinalHorizon({ data }: { data: CinematicData }) {
           Every great journey begins with a conversation. Let&rsquo;s build something meaningful together.
         </p>
       </div>
+
+      {data.contact && <ContactLayers linkedin={linkedinUrl} github={githubUrl} youtube={youtubeUrl} />}
 
       {(email || phone || socials.length > 0) && (
         <div className="cin-wrap cin-contact">

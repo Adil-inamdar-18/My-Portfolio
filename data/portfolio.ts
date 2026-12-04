@@ -136,7 +136,10 @@ export const portfolio: CinematicData = {
     socials: [
       { label: 'LinkedIn', url: 'https://www.linkedin.com/in/adil-inamdar/' },
       { label: 'GitHub', url: 'https://github.com/Adil-inamdar-18' },
+      { label: 'Youtube', url: 'https://www.youtube.com/@codewithbatman' },
       { label: 'Portfolio', url: 'https://adil-inamdar-portfolio.vercel.app/' },
     ],
+    // 📺 YouTube channel link yahan paste karo (jab tak khali hai, card pe "Coming soon" dikhega)
+    youtube: '',
   },
 };

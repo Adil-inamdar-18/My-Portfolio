@@ -68,6 +68,8 @@ export interface CinematicData {
     email?: string;
     phone?: string;
     socials?: SocialLink[];
+    /** YouTube channel link — shows as the third layer in the "Find me online" stack ("coming soon" until set). */
+    youtube?: string;
   };
 }
 
